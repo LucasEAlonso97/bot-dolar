@@ -1,0 +1,13 @@
+# Credenciales locales (token del bot, contraseña de MySQL)
+config.local.php
+.env
+
+# Logs y archivos temporales de las pruebas
+*.log
+tests/tmp/
+
+# Sistema / editores
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
