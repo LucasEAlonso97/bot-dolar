@@ -6,6 +6,9 @@ declare(strict_types=1);
  *
  *   php bot.php           Corre el bot (Ctrl+C para cortarlo)
  *   php bot.php --once    Procesa lo pendiente una sola vez y termina (útil para probar)
+ *
+ * Si la variable de entorno BOT_LOG tiene la ruta de un archivo, todo lo que
+ * pasa también se guarda ahí (lo usan los scripts de la carpeta windows/).
  */
 
 use BotDolar\{Bot, Database, DolarApi, Mensajes, Repositorio, Tareas, Telegram, TelegramException};
@@ -17,17 +20,41 @@ if (PHP_SAPI !== 'cli') {
 $config = require __DIR__ . '/bootstrap.php';
 $unaVez = in_array('--once', $argv, true);
 
-if ($config['token'] === '') {
-    fwrite(STDERR, "Falta el token del bot.\nCreá config.local.php (copiá config.local.example.php) y pegá ahí el token de @BotFather.\n");
+$archivoLog = getenv('BOT_LOG') ?: null;
+if ($archivoLog !== null) {
+    ini_set('log_errors', '1');
+    ini_set('error_log', $archivoLog);
+}
+
+function logear(string $texto): void
+{
+    global $archivoLog;
+    $linea = '[' . date('d/m H:i:s') . "] $texto\n";
+    echo $linea;
+    if ($archivoLog !== null) {
+        file_put_contents($archivoLog, $linea, FILE_APPEND | LOCK_EX);
+    }
+}
+
+function salirConError(string $texto): never
+{
+    global $archivoLog;
+    fwrite(STDERR, $texto . "\n");
+    if ($archivoLog !== null) {
+        file_put_contents($archivoLog, '[' . date('d/m H:i:s') . '] ERROR: ' . str_replace("\n", ' ', $texto) . "\n", FILE_APPEND | LOCK_EX);
+    }
     exit(1);
+}
+
+if ($config['token'] === '') {
+    salirConError("Falta el token del bot.\nCreá config.local.php (copiá config.local.example.php) y pegá ahí el token de @BotFather.");
 }
 
 Database::configurar($config);
 try {
     Database::conexion();
 } catch (PDOException $e) {
-    fwrite(STDERR, "No me pude conectar a MySQL: {$e->getMessage()}\nRevisá que MySQL esté prendido, que hayas importado database.sql y los datos de config.local.php.\n");
-    exit(1);
+    salirConError("No me pude conectar a MySQL: {$e->getMessage()}\nRevisá que MySQL esté prendido, que hayas importado database.sql y los datos de config.local.php.");
 }
 
 $tg     = new Telegram($config['token'], $config['telegram_url']);
@@ -36,11 +63,6 @@ $repo   = new Repositorio();
 $msj    = new Mensajes($dolar, $repo);
 $bot    = new Bot($tg, $dolar, $repo, $msj, $config['max_alertas']);
 $tareas = new Tareas($tg, $dolar, $repo, $msj);
-
-function logear(string $texto): void
-{
-    echo '[' . date('d/m H:i:s') . "] $texto\n";
-}
 
 try {
     $yo = $tg->llamar('getMe');
@@ -58,11 +80,9 @@ try {
         ['command' => 'ayuda',     'description' => 'Ver todos los comandos'],
     ]]);
 } catch (TelegramException $e) {
-    fwrite(STDERR, "Telegram rechazó el token: {$e->getMessage()}\nRevisá que lo hayas copiado completo desde @BotFather.\n");
-    exit(1);
+    salirConError("Telegram rechazó el token: {$e->getMessage()}\nRevisá que lo hayas copiado completo desde @BotFather.");
 } catch (RuntimeException $e) {
-    fwrite(STDERR, $e->getMessage() . "\n¿Tenés conexión a internet?\n");
-    exit(1);
+    salirConError($e->getMessage() . "\n¿Tenés conexión a internet?");
 }
 
 $bot->setUsuarioBot($yo['username']);

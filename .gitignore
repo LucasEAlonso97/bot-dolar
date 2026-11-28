@@ -11,3 +11,4 @@ tests/tmp/
 Thumbs.db
 .idea/
 .vscode/
+bot.pid

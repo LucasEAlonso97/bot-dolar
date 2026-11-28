@@ -73,6 +73,23 @@ Entrá al link, tocá **Iniciar** y listo. El bot funciona mientras esa consola 
 
 > En Windows con XAMPP: abrí la consola desde el panel de XAMPP (botón **Shell**) o usá `C:\xampp\php\php.exe bot.php`.
 
+## Dejarlo corriendo en Windows (sin ventanas)
+
+En la carpeta `windows/` hay scripts para usar tu PC como servidor. Se usan con doble clic desde el Explorador:
+
+| Archivo | Qué hace |
+|---|---|
+| `iniciar.bat` | Prende MySQL (si está apagado) y el bot en segundo plano. Podés cerrar todo y sigue andando. |
+| `detener.bat` | Apaga el bot (MySQL queda prendido). |
+| `estado.bat` | Muestra si el bot y MySQL están andando, y las últimas líneas del log. |
+| `activar-inicio-automatico.bat` | Hace que el bot arranque solo cada vez que iniciás sesión en Windows. |
+| `desactivar-inicio-automatico.bat` | Deshace lo anterior. |
+
+- **Si el bot se cae** (se cortó internet, se reinició el router, un error), el servicio lo vuelve a levantar solo. Si se cae enseguida, espera cada vez más entre intentos (hasta 5 minutos), así no queda reintentando sin parar.
+- **Todo queda en `bot.log`**, en la carpeta del proyecto. Cuando pasa de 5 MB se renombra a `bot.old.log` y empieza uno nuevo.
+- **Si XAMPP no está en `C:\xampp`**, creá la variable de entorno `XAMPP_DIR` con la carpeta donde está.
+- **No lo corras dos veces.** Si tenés el bot en segundo plano, no lo abras también con `php bot.php` en VS Code: Telegram no deja que dos programas lean el mismo bot a la vez (en el log vas a ver errores de "Conflict"). Para probar cambios, primero usá `detener.bat`.
+
 ## Cómo funciona
 
 ```
