@@ -75,20 +75,27 @@ Entrá al link, tocá **Iniciar** y listo. El bot funciona mientras esa consola 
 
 ## Dejarlo corriendo en Windows (sin ventanas)
 
-En la carpeta `windows/` hay scripts para usar tu PC como servidor. Se usan con doble clic desde el Explorador:
+En la carpeta `windows/` hay scripts para usar tu PC como servidor. Se usan con doble clic:
 
 | Archivo | Qué hace |
 |---|---|
-| `iniciar.bat` | Prende MySQL (si está apagado) y el bot en segundo plano. Podés cerrar todo y sigue andando. |
-| `detener.bat` | Apaga el bot (MySQL queda prendido). |
+| `activar-inicio-automatico.bat` | **Usalo una vez.** Instala MySQL de XAMPP como servicio de Windows, crea la tarea "Bot del Dolar" en el Programador de tareas y prende el bot. Pide permiso de administrador. |
+| `iniciar.bat` | Prende el bot en segundo plano (si ya está andando, no hace nada). |
+| `detener.bat` | Apaga el bot. MySQL queda prendido. |
 | `estado.bat` | Muestra si el bot y MySQL están andando, y las últimas líneas del log. |
-| `activar-inicio-automatico.bat` | Hace que el bot arranque solo cada vez que iniciás sesión en Windows. |
-| `desactivar-inicio-automatico.bat` | Deshace lo anterior. |
+| `desactivar-inicio-automatico.bat` | Borra la tarea programada: el bot deja de arrancar solo. |
 
-- **Si el bot se cae** (se cortó internet, se reinició el router, un error), el servicio lo vuelve a levantar solo. Si se cae enseguida, espera cada vez más entre intentos (hasta 5 minutos), así no queda reintentando sin parar.
-- **Todo queda en `bot.log`**, en la carpeta del proyecto. Cuando pasa de 5 MB se renombra a `bot.old.log` y empieza uno nuevo.
+Cómo funciona por dentro, sin trucos:
+
+- **MySQL** queda instalado como servicio de Windows, la forma oficial de XAMPP. Arranca solo con la compu.
+- **El bot** corre con `php-win.exe`, el PHP de XAMPP pensado para correr sin ventana, en modo `php bot.php --servicio`.
+- **El arranque automático** es una tarea del Programador de tareas que se ejecuta al iniciar sesión, 30 segundos después, para darle tiempo a internet. La tarea no tiene el límite de 3 días que Windows pone por defecto y no se corta si la notebook pasa a batería.
+- **Si algo falla al arrancar** (sin internet, MySQL todavía apagado), el bot reintenta solo, esperando cada vez más, hasta 5 minutos.
+- **Todo queda en `bot.log`.** Cuando pasa de 5 MB se renombra a `bot.old.log`.
+- **No pueden correr dos bots a la vez.** Si el bot está en segundo plano y corrés `php bot.php` en VS Code, te avisa que primero lo detengas, porque Telegram no deja que dos programas lean el mismo bot.
 - **Si XAMPP no está en `C:\xampp`**, creá la variable de entorno `XAMPP_DIR` con la carpeta donde está.
-- **No lo corras dos veces.** Si tenés el bot en segundo plano, no lo abras también con `php bot.php` en VS Code: Telegram no deja que dos programas lean el mismo bot a la vez (en el log vas a ver errores de "Conflict"). Para probar cambios, primero usá `detener.bat`.
+
+También podés ver el estado desde la consola con `php bot.php --estado`.
 
 ## Cómo funciona
 

@@ -1,4 +1,6 @@
 @echo off
-REM Muestra si el bot esta andando y las ultimas lineas del log.
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0estado.ps1"
+setlocal
+REM Muestra si el bot y MySQL estan andando, y las ultimas lineas del log.
+call "%~dp0_comun.cmd" || (pause & exit /b 1)
+"%PHP%" "%RAIZ%\bot.php" --estado
 pause

@@ -17,7 +17,7 @@ date_default_timezone_set($config['zona_horaria']);
 
 foreach (['curl', 'pdo_mysql', 'mbstring'] as $ext) {
     if (!extension_loaded($ext)) {
-        fwrite(STDERR, "Falta la extensión de PHP '$ext'. Activala en tu php.ini.\n");
+        @fwrite(STDERR, "Falta la extensión de PHP '$ext'. Activala en tu php.ini.\n");
         exit(1);
     }
 }
