@@ -22,6 +22,7 @@ final class Telegram
             CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_TIMEOUT        => $timeout,
         ]);
+        Curl::usarCertificadosDeWindows($ch);
         $crudo = curl_exec($ch);
         $error = curl_error($ch);
         curl_close($ch);

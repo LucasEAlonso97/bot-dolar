@@ -60,6 +60,7 @@ final class DolarApi
             CURLOPT_TIMEOUT        => 10,
             CURLOPT_HTTPHEADER     => ['Accept: application/json'],
         ]);
+        Curl::usarCertificadosDeWindows($ch);
         $crudo = curl_exec($ch);
         $status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         curl_close($ch);
