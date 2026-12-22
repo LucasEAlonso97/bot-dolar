@@ -73,6 +73,9 @@ final class Bot
         } catch (TelegramException $e) {
             throw $e;
         } catch (\Throwable $e) {
+            if ($e instanceof \PDOException) {
+                Database::reiniciar(); // MySQL cortó la conexión: el próximo mensaje reconecta
+            }
             error_log('[bot] Error en /' . $comando . ': ' . $e->getMessage());
             $this->tg->enviar($chatId, '⚠️ No pude obtener los datos en este momento. Probá de nuevo en un rato.');
         }
@@ -93,6 +96,7 @@ final class Bot
             'ayuda', 'help' => $this->tg->enviar($chatId, $this->msj->ayuda()),
             'dolar', 'dolares', 'cotizaciones', 'todas' => $this->tg->enviar($chatId, $this->msj->todas(), $this->botonesTodas()),
             'brecha'    => $this->tg->enviar($chatId, $this->msj->brecha()),
+            'semana', 'historial' => $this->semana($chatId, $args),
             'convertir', 'conv' => $this->convertir($chatId, $args),
             'alerta'    => $this->crearAlerta($chatId, $args),
             'alertas'   => $this->tg->enviar($chatId, ...$this->msj->alertas($chatId)),
@@ -135,9 +139,13 @@ final class Bot
 
     private function crearAlerta(int $chatId, string $args): void
     {
-        $ejemplo = "Ejemplos:\n<code>/alerta blue &gt; 1700</code>  avisame si supera $1.700\n<code>/alerta mep &lt; 1500</code>  avisame si baja de $1.500";
+        $ejemplo = "Ejemplos:\n<code>/alerta blue &gt; 1700</code>  avisame si supera $1.700\n<code>/alerta mep &lt; 1500</code>  avisame si baja de $1.500\n<code>/alerta blue +2%</code>  avisame si sube 2% en el día\n<code>/alerta blue 3%</code>  avisame si se mueve 3% para cualquier lado";
 
         $args = str_replace(['$', '&gt;', '&lt;'], ['', '>', '<'], $args);
+        if (preg_match('/^([a-záéíóú]+)\s*([+-])?\s*([\d.,]+)\s*%$/iu', $args, $p)) {
+            $this->crearAlertaPorcentaje($chatId, $p[1], $p[2], $p[3], $ejemplo);
+            return;
+        }
         if (!preg_match('/^([a-záéíóú]+)\s*([<>])?\s*([\d.,]+k?)$/iu', $args, $p)) {
             $this->tg->enviar($chatId, "Para crear una alerta decime el dólar y el precio.\n\n$ejemplo");
             return;
@@ -176,6 +184,60 @@ final class Bot
         }
         $texto .= "\n<i>Alerta #$id · Ver todas: /alertas</i>";
         $this->tg->enviar($chatId, $texto);
+    }
+
+    private function crearAlertaPorcentaje(int $chatId, string $textoCasa, string $signo, string $textoValor, string $ejemplo): void
+    {
+        $casa = DolarApi::normalizarCasa($textoCasa);
+        if ($casa === null) {
+            $this->tg->enviar($chatId, 'No conozco el dólar "' . F::html($textoCasa) . '". Opciones: oficial, blue, mep, ccl, cripto, tarjeta, mayorista.');
+            return;
+        }
+        $valor = F::leerMonto($textoValor);
+        if ($valor === null || $valor < 0.1 || $valor > 50) {
+            $this->tg->enviar($chatId, "El porcentaje tiene que estar entre 0,1% y 50%.\n\n$ejemplo");
+            return;
+        }
+        if ($this->repo->contarAlertasActivas($chatId) >= $this->maxAlertas) {
+            $this->tg->enviar($chatId, "Ya tenés {$this->maxAlertas} alertas activas. Borrá alguna con /alertas.");
+            return;
+        }
+
+        // '>' = sube, '<' = baja, '~' = para cualquier lado
+        $operador = match ($signo) { '+' => '>', '-' => '<', default => '~' };
+        $alerta = ['casa' => $casa, 'tipo' => 'porcentaje', 'operador' => $operador, 'valor' => $valor];
+
+        // Si hoy ya se movió ese porcentaje, el primer aviso queda para mañana.
+        $nota = '';
+        $yaAvisadoHoy = false;
+        $actual = $this->dolar->una($casa);
+        $cierre = $this->repo->cierresAnteriores()[$casa] ?? null;
+        if ($actual && $cierre) {
+            $variacion = ($actual['venta'] / $cierre - 1) * 100;
+            if (Tareas::cumplePorcentaje($operador, $valor, $variacion)) {
+                $yaAvisadoHoy = true;
+                $nota = "\nHoy ya se movió " . F::variacion($variacion) . ', así que el primer aviso va a ser a partir de mañana.';
+            } else {
+                $nota = "\nHoy va " . F::variacion($variacion) . ' contra el cierre de ayer (' . F::pesos($cierre) . ').';
+            }
+        } elseif (!$cierre) {
+            $nota = "\nTodavía no tengo el cierre de ayer para comparar: la alerta empieza a funcionar cuando el bot junte un día de historial.";
+        }
+
+        $id = $this->repo->crearAlerta($chatId, $casa, $operador, $valor, 'porcentaje', $yaAvisadoHoy ? date('Y-m-d') : null);
+        $this->tg->enviar($chatId, '🔔 Listo. Te aviso cuando el <b>' . $this->msj->describirAlerta($alerta) . '</b>.'
+            . $nota
+            . "\n<i>Avisa como máximo una vez por día y sigue activa. Alerta #$id · Ver todas: /alertas</i>");
+    }
+
+    private function semana(int $chatId, string $args): void
+    {
+        $casa = $args === '' ? 'blue' : DolarApi::normalizarCasa($args);
+        if ($casa === null) {
+            $this->tg->enviar($chatId, 'No conozco el dólar "' . F::html($args) . '". Opciones: oficial, blue, mep, ccl, cripto, tarjeta, mayorista.');
+            return;
+        }
+        $this->tg->enviar($chatId, $this->msj->semana($casa), $this->botonesSemana($casa));
     }
 
     private function borrarAlerta(int $chatId, string $args): void
@@ -230,6 +292,9 @@ final class Bot
             } elseif (str_starts_with($data, 'cot:') && ($casa = DolarApi::normalizarCasa(substr($data, 4)))) {
                 $this->tg->editar($chatId, $mensajeId, $this->msj->una($casa), $this->botonesCotizacion($casa));
                 $this->tg->responderBoton($cb['id'], 'Actualizado');
+            } elseif (str_starts_with($data, 'sem:') && ($casa = DolarApi::normalizarCasa(substr($data, 4)))) {
+                $this->tg->editar($chatId, $mensajeId, $this->msj->semana($casa), $this->botonesSemana($casa));
+                $this->tg->responderBoton($cb['id']);
             } elseif (str_starts_with($data, 'del:')) {
                 $id = (int) substr($data, 4);
                 $ok = $this->repo->borrarAlerta($chatId, $id);
@@ -242,6 +307,9 @@ final class Bot
         } catch (TelegramException $e) {
             throw $e;
         } catch (\Throwable $e) {
+            if ($e instanceof \PDOException) {
+                Database::reiniciar();
+            }
             error_log('[bot] Error en botón ' . $data . ': ' . $e->getMessage());
             $this->tg->responderBoton($cb['id'], 'No pude actualizar, probá en un rato');
         }
@@ -262,6 +330,15 @@ final class Bot
         return ['inline_keyboard' => [
             [['text' => '🔄 Actualizar', 'callback_data' => 'todas']],
         ]];
+    }
+
+    private function botonesSemana(string $actual): array
+    {
+        $botones = [];
+        foreach (['blue' => 'Blue', 'oficial' => 'Oficial', 'bolsa' => 'MEP', 'contadoconliqui' => 'CCL'] as $casa => $nombre) {
+            $botones[] = ['text' => ($casa === $actual ? '• ' : '') . $nombre, 'callback_data' => 'sem:' . $casa];
+        }
+        return ['inline_keyboard' => [$botones]];
     }
 
     private function botonesCotizacion(string $casa): array

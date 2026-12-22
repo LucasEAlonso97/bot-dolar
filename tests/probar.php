@@ -212,6 +212,63 @@ $comprobar('en grupo, ignora comandos para otro bot', count($r['enviados']) === 
 $r = $correr([$mensaje('/blue@BotDePrueba', -500, 'group')]);
 $comprobar('en grupo, responde comandos con su nombre', $contiene($r, 'Dólar Blue'));
 
+echo "\nMigración desde una base vieja\n";
+$pdo->exec('ALTER TABLE alertas DROP COLUMN tipo, DROP COLUMN ultimo_aviso');
+$r = $correr([]);
+$cols = $pdo->query("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'alertas'")->fetchAll(PDO::FETCH_COLUMN);
+$comprobar('al arrancar agrega las columnas nuevas', in_array('tipo', $cols, true) && in_array('ultimo_aviso', $cols, true), implode(',', $cols) . $r['salida']);
+$comprobar('las alertas viejas quedan como alertas de precio', (int) $pdo->query("SELECT COUNT(*) FROM alertas WHERE tipo <> 'precio'")->fetchColumn() === 0);
+
+echo "\n/semana\n";
+$insertar = $pdo->prepare('INSERT INTO cotizaciones (casa, compra, venta, registrada_en) VALUES (:c, :co, :v, :f)');
+foreach ([6 => 1600, 5 => 1620, 4 => 1615, 3 => 1650, 2 => 1665] as $haceDias => $venta) {
+    $insertar->execute([':c' => 'blue', ':co' => $venta - 20, ':v' => $venta, ':f' => date('Y-m-d 17:00:00', strtotime("-$haceDias days"))]);
+    // un valor anterior el mismo día, que no tiene que contar como cierre
+    $insertar->execute([':c' => 'blue', ':co' => 1, ':v' => 999, ':f' => date('Y-m-d 10:00:00', strtotime("-$haceDias days"))]);
+}
+$r = $correr([$mensaje('/semana')]);
+$t = $textos($r);
+$comprobar('/semana muestra los 7 días del blue', $contiene($r, 'Dólar Blue · últimos 7 días') && $contiene($r, 'Hoy') && substr_count($t, '$1.6') >= 5, $t);
+$comprobar('usa el último valor de cada día como cierre', !$contiene($r, '$999'), $t);
+$comprobar('dibuja el minigráfico', (bool) preg_match('/<code>[▁▂▃▄▅▆▇█]{7}<\/code>/u', $t), $t);
+$comprobar('muestra mínimo, máximo y variación del período', $contiene($r, 'Mínimo $1.600') && $contiene($r, 'Máximo $1.710') && $contiene($r, 'En el período: ▲ 6,9%'), $t);
+$comprobar('trae botones para cambiar de dólar', ($r['enviados'][0]['reply_markup']['inline_keyboard'][0][1]['callback_data'] ?? '') === 'sem:oficial');
+$r = $correr([$mensaje('/semana ccl')]);
+$comprobar('sin historial explica que todavía no hay datos', $contiene($r, 'Todavía no tengo suficiente historial'), $textos($r));
+$r = $correr([$mensaje('/semana pepe')]);
+$comprobar('dólar inexistente', $contiene($r, 'No conozco el dólar'));
+$r = $correr([$boton('sem:oficial')]);
+$editado = array_values(array_filter($r['enviados'], fn($e) => $e['metodo'] === 'editMessageText'))[0] ?? [];
+$comprobar('el botón cambia a otro dólar', str_contains($editado['text'] ?? '', 'Dólar Oficial'), json_encode($r['enviados'], JSON_UNESCAPED_UNICODE));
+
+echo "\nAlertas por porcentaje\n";
+// En este punto el blue está en $1.710 y el cierre de ayer fue $1.680 (+1,8%)
+$r = $correr([$mensaje('/alerta blue +5%')]);
+$comprobar('crea "blue +5%"', $contiene($r, 'Blue suba 5% en el día') && $contiene($r, 'Hoy va ▲ 1,8%'), $textos($r));
+$r = $correr([$mensaje('/alerta blue +1%')]);
+$comprobar('si hoy ya se cumplió, avisa desde mañana', $contiene($r, 'a partir de mañana'), $textos($r));
+$comprobar('…y queda marcada como avisada hoy', $pdo->query("SELECT ultimo_aviso FROM alertas WHERE tipo='porcentaje' AND valor=1")->fetchColumn() === date('Y-m-d'));
+$r = $correr([$mensaje('/alerta mep 2,5%')]);
+$comprobar('sin signo: "se mueva" para cualquier lado', $contiene($r, 'MEP se mueva 2,5% en el día'), $textos($r));
+$r = $correr([$mensaje('/alerta blue 80%')]);
+$comprobar('rechaza porcentajes fuera de rango', $contiene($r, 'entre 0,1% y 50%'), $textos($r));
+$r = $correr([$mensaje('/alertas')]);
+$comprobar('/alertas lista las de porcentaje', $contiene($r, 'Blue suba 5% en el día') && $contiene($r, 'una vez por día'), $textos($r));
+
+$subida = $nuevas;
+$subida[1]['venta'] = 1780.8;   // +6% contra $1.680
+$ponerDolares($subida);
+$r = $correr([]);
+$comprobar('avisa cuando el blue sube más de 5% en el día', $contiene($r, 'subió <b>6,0%</b> hoy') && $contiene($r, '$1.780,80'), $textos($r) . $r['salida']);
+$comprobar('la de +1% no repite (ya avisó hoy)', substr_count($textos($r), 'subió') === 1, $textos($r));
+$r = $correr([]);
+$comprobar('no avisa dos veces el mismo día', !$contiene($r, 'subió'), $textos($r));
+$comprobar('la alerta sigue activa', (int) $pdo->query("SELECT activa FROM alertas WHERE tipo='porcentaje' AND valor=5")->fetchColumn() === 1);
+$pdo->exec("UPDATE alertas SET ultimo_aviso = '" . date('Y-m-d', strtotime('-1 day')) . "' WHERE tipo='porcentaje' AND valor=5");
+$r = $correr([]);
+$comprobar('al otro día vuelve a avisar', $contiene($r, 'subió <b>6,0%</b> hoy'), $textos($r));
+$ponerDolares($nuevas);
+
 echo "\nErrores\n";
 $ponerDolares(null);
 $r = $correr([$mensaje('/dolar')]);

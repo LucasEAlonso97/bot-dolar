@@ -18,16 +18,18 @@ CREATE TABLE IF NOT EXISTS usuarios (
   PRIMARY KEY (chat_id)
 ) ENGINE=InnoDB;
 
--- Alertas de precio: "avisame cuando el blue supere $X"
+-- Alertas: "avisame cuando el blue supere $X" o "si sube 2% en el día"
 CREATE TABLE IF NOT EXISTS alertas (
   id            INT UNSIGNED  NOT NULL AUTO_INCREMENT,
   chat_id       BIGINT        NOT NULL,
   casa          VARCHAR(30)   NOT NULL,   -- oficial, blue, bolsa, ...
-  operador      CHAR(1)       NOT NULL,   -- '>' o '<'
-  valor         DECIMAL(12,2) NOT NULL,
+  tipo          VARCHAR(12)   NOT NULL DEFAULT 'precio',  -- 'precio' o 'porcentaje'
+  operador      CHAR(1)       NOT NULL,   -- '>' sube / '<' baja / '~' cualquiera (solo porcentaje)
+  valor         DECIMAL(12,2) NOT NULL,   -- precio en pesos, o porcentaje
   activa        TINYINT(1)    NOT NULL DEFAULT 1,
   creada_en     DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
   disparada_en  DATETIME      NULL,
+  ultimo_aviso  DATE          NULL,       -- alertas por porcentaje: último día que avisó
   PRIMARY KEY (id),
   KEY idx_activas (activa, casa),
   CONSTRAINT fk_alertas_usuario FOREIGN KEY (chat_id)

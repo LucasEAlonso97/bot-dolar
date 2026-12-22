@@ -110,15 +110,89 @@ final class Mensajes
             $botones[] = [['text' => '❌ Borrar #' . $a['id'], 'callback_data' => 'del:' . $a['id']]];
         }
         $l[] = '';
-        $l[] = '<i>Cada alerta avisa una sola vez y después se borra.</i>';
+        $l[] = '<i>Las alertas de precio avisan una vez y se borran. Las de porcentaje avisan como máximo una vez por día y siguen activas.</i>';
         return [implode("\n", $l), ['inline_keyboard' => $botones]];
     }
 
     public function describirAlerta(array $a): string
     {
         $nombre = DolarApi::CASAS[$a['casa']] ?? $a['casa'];
+        if (($a['tipo'] ?? 'precio') === 'porcentaje') {
+            $pct = F::porcentaje((float) $a['valor']);
+            return match ($a['operador']) {
+                '>'     => "$nombre suba $pct en el día",
+                '<'     => "$nombre baje $pct en el día",
+                default => "$nombre se mueva $pct en el día",
+            };
+        }
         $verbo = $a['operador'] === '>' ? 'supere' : 'baje de';
         return "$nombre $verbo " . F::pesos((float) $a['valor']);
+    }
+
+    /** Últimos 7 días de un dólar, con un minigráfico. */
+    public function semana(string $casa): string
+    {
+        $nombre = DolarApi::CASAS[$casa] ?? $casa;
+        $dias = $this->repo->cierresDiarios($casa, 7);
+
+        // El valor de hoy siempre es el de ahora mismo.
+        if ($d = $this->dolar->una($casa)) {
+            $dias[date('Y-m-d')] = $d['venta'];
+        }
+        ksort($dias);
+
+        if (count($dias) < 2) {
+            return "📈 <b>Dólar $nombre · últimos 7 días</b>\n\n"
+                 . "Todavía no tengo suficiente historial. El bot guarda las cotizaciones mientras está prendido, así que en unos días vas a ver acá cómo se movió.";
+        }
+
+        $valores = array_values($dias);
+        $min = min($valores);
+        $max = max($valores);
+        $l = ["📈 <b>Dólar $nombre · últimos 7 días</b>", '', '<code>' . self::minigrafico($valores) . '</code>', ''];
+
+        $anterior = null;
+        foreach ($dias as $fecha => $venta) {
+            $etiqueta = $fecha === date('Y-m-d') ? 'Hoy   ' : self::diaCorto($fecha);
+            $linea = "<code>$etiqueta</code>  " . F::pesos($venta);
+            if ($anterior !== null) {
+                $linea .= '  ' . F::variacion(($venta / $anterior - 1) * 100);
+            }
+            $l[] = $linea;
+            $anterior = $venta;
+        }
+
+        $fechaMin = array_search($min, $dias, true);
+        $fechaMax = array_search($max, $dias, true);
+        $l[] = '';
+        $cuando = fn($f) => $f === date('Y-m-d') ? 'hoy' : trim(self::diaCorto((string) $f));
+        $l[] = 'Mínimo ' . F::pesos($min) . ' (' . $cuando($fechaMin) . ') · Máximo ' . F::pesos($max) . ' (' . $cuando($fechaMax) . ')';
+        $l[] = 'En el período: ' . F::variacion((end($valores) / reset($valores) - 1) * 100);
+        if (count($dias) < 7) {
+            $l[] = '<i>Faltan días en los que el bot estuvo apagado.</i>';
+        }
+        return implode("\n", $l);
+    }
+
+    /** [1640, 1650, 1700] -> "▁▂█" */
+    public static function minigrafico(array $valores): string
+    {
+        $barras = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+        $min = min($valores);
+        $rango = max($valores) - $min;
+        $s = '';
+        foreach ($valores as $v) {
+            $s .= $rango > 0 ? $barras[(int) round(($v - $min) / $rango * 7)] : $barras[3];
+        }
+        return $s;
+    }
+
+    /** "2026-12-16" -> "Mié 16" */
+    private static function diaCorto(string $fecha): string
+    {
+        $nombres = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+        $t = strtotime($fecha);
+        return str_pad($nombres[(int) date('w', $t)] . ' ' . date('d', $t), 6);
     }
 
     public function ayuda(): string
@@ -130,6 +204,7 @@ final class Mensajes
         /dolar — todas las cotizaciones
         /blue /oficial /mep /ccl /cripto /tarjeta /mayorista
         /brecha — diferencia con el oficial
+        /semana — cómo se movió en los últimos 7 días (/semana mep)
 
         <b>Conversor</b>
         /convertir 100 — US$ 100 a pesos (blue)
@@ -139,6 +214,8 @@ final class Mensajes
         <b>Alertas</b>
         /alerta blue &gt; 1700 — avisame si supera $1.700
         /alerta mep &lt; 1500 — avisame si baja de $1.500
+        /alerta blue +2% — avisame si sube 2% en el día
+        /alerta blue 3% — avisame si se mueve 3% (para arriba o abajo)
         /alertas — ver y borrar tus alertas
 
         <b>Resumen diario</b>

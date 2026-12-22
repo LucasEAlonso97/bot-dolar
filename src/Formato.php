@@ -18,6 +18,13 @@ final class Formato
         return number_format($v, $decimales, ',', '.');
     }
 
+    /** 2.5 -> "2,5%" · 3 -> "3%" · 0.25 -> "0,25%" */
+    public static function porcentaje(float $v): string
+    {
+        $t = rtrim(rtrim(number_format($v, 2, ',', '.'), '0'), ',');
+        return $t . '%';
+    }
+
     /** +1.234 -> "▲ 1,2%" */
     public static function variacion(float $porcentaje): string
     {

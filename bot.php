@@ -84,6 +84,11 @@ function arrancar(array $config): array
     $tg     = new Telegram($config['token'], $config['telegram_url']);
     $dolar  = new DolarApi($config['dolar_api_url']);
     $repo   = new Repositorio();
+    try {
+        $repo->migrar(); // pone al día las tablas de instalaciones anteriores
+    } catch (PDOException $e) {
+        throw new ErrorDeArranque("No pude actualizar las tablas de MySQL: {$e->getMessage()}");
+    }
     $msj    = new Mensajes($dolar, $repo);
     $bot    = new Bot($tg, $dolar, $repo, $msj, $config['max_alertas']);
     $tareas = new Tareas($tg, $dolar, $repo, $msj);
@@ -97,6 +102,7 @@ function arrancar(array $config): array
             ['command' => 'oficial',   'description' => 'Dólar oficial'],
             ['command' => 'mep',       'description' => 'Dólar MEP'],
             ['command' => 'brecha',    'description' => 'Brecha con el oficial'],
+            ['command' => 'semana',    'description' => 'Cómo se movió en los últimos 7 días'],
             ['command' => 'convertir', 'description' => 'Convertir dólares y pesos'],
             ['command' => 'alerta',    'description' => 'Crear alerta de precio'],
             ['command' => 'alertas',   'description' => 'Ver mis alertas'],
@@ -215,6 +221,9 @@ while (true) {
             try {
                 $bot->manejar($u);
             } catch (Throwable $e) {
+                if ($e instanceof PDOException) {
+                    Database::reiniciar(); // MySQL cortó la conexión: se reconecta en la próxima consulta
+                }
                 logear('Error procesando mensaje: ' . $e->getMessage());
             }
         }

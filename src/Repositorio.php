@@ -13,6 +13,29 @@ final class Repositorio
         return Database::conexion();
     }
 
+    // ---------- migraciones ----------
+
+    /**
+     * Actualiza las tablas de una instalación vieja sin que haya que correr SQL a mano.
+     * Se llama al arrancar el bot; si todo está al día, no hace nada.
+     */
+    public function migrar(): void
+    {
+        $existe = $this->db()->prepare(
+            "SELECT COUNT(*) FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'alertas' AND COLUMN_NAME = :col"
+        );
+        $existe->execute([':col' => 'tipo']);
+        if ((int) $existe->fetchColumn() === 0) {
+            // v1.2: alertas por porcentaje
+            $this->db()->exec(
+                "ALTER TABLE alertas
+                   ADD COLUMN tipo VARCHAR(12) NOT NULL DEFAULT 'precio' AFTER casa,
+                   ADD COLUMN ultimo_aviso DATE NULL AFTER disparada_en"
+            );
+        }
+    }
+
     // ---------- usuarios ----------
 
     public function registrarUsuario(int $chatId, string $nombre): void
@@ -69,11 +92,15 @@ final class Repositorio
 
     // ---------- alertas ----------
 
-    public function crearAlerta(int $chatId, string $casa, string $operador, float $valor): int
+    /**
+     * @param string      $tipo        'precio' (avisa una vez y se desactiva) o 'porcentaje' (avisa una vez por día)
+     * @param string|null $ultimoAviso fecha Y-m-d del último aviso (para no repetir en el mismo día)
+     */
+    public function crearAlerta(int $chatId, string $casa, string $operador, float $valor, string $tipo = 'precio', ?string $ultimoAviso = null): int
     {
         $this->db()->prepare(
-            'INSERT INTO alertas (chat_id, casa, operador, valor) VALUES (:c, :casa, :op, :v)'
-        )->execute([':c' => $chatId, ':casa' => $casa, ':op' => $operador, ':v' => $valor]);
+            'INSERT INTO alertas (chat_id, casa, tipo, operador, valor, ultimo_aviso) VALUES (:c, :casa, :tipo, :op, :v, :u)'
+        )->execute([':c' => $chatId, ':casa' => $casa, ':tipo' => $tipo, ':op' => $operador, ':v' => $valor, ':u' => $ultimoAviso]);
         return (int) $this->db()->lastInsertId();
     }
 
@@ -87,7 +114,7 @@ final class Repositorio
     public function alertasDe(int $chatId): array
     {
         $st = $this->db()->prepare(
-            'SELECT id, casa, operador, valor FROM alertas WHERE chat_id = :c AND activa = 1 ORDER BY id'
+            'SELECT id, casa, tipo, operador, valor FROM alertas WHERE chat_id = :c AND activa = 1 ORDER BY id'
         );
         $st->execute([':c' => $chatId]);
         return $st->fetchAll();
@@ -103,7 +130,7 @@ final class Repositorio
     public function alertasActivas(): array
     {
         return $this->db()->query(
-            'SELECT a.id, a.chat_id, a.casa, a.operador, a.valor
+            'SELECT a.id, a.chat_id, a.casa, a.tipo, a.operador, a.valor, a.ultimo_aviso
              FROM alertas a JOIN usuarios u ON u.chat_id = a.chat_id
              WHERE a.activa = 1 AND u.activo = 1'
         )->fetchAll();
@@ -113,6 +140,13 @@ final class Repositorio
     {
         $this->db()->prepare('UPDATE alertas SET activa = 0, disparada_en = NOW() WHERE id = :id')
              ->execute([':id' => $id]);
+    }
+
+    /** Las alertas por porcentaje siguen activas: solo se anota que hoy ya avisaron. */
+    public function marcarAvisoDiario(int $id): void
+    {
+        $this->db()->prepare('UPDATE alertas SET ultimo_aviso = :hoy, disparada_en = NOW() WHERE id = :id')
+             ->execute([':hoy' => date('Y-m-d'), ':id' => $id]);
     }
 
     // ---------- historial de cotizaciones ----------
@@ -150,6 +184,33 @@ final class Repositorio
         $res = [];
         foreach ($st->fetchAll() as $r) {
             $res[$r['casa']] = (float) $r['venta'];
+        }
+        return $res;
+    }
+
+    /**
+     * Último precio de venta de cada día desde hace $dias días (incluido hoy).
+     * @return array<string, float>  ['2026-12-16' => 1650.0, ...] ordenado por fecha
+     */
+    public function cierresDiarios(string $casa, int $dias = 7): array
+    {
+        $st = $this->db()->prepare(
+            'SELECT c.registrada_en, c.venta FROM cotizaciones c
+             JOIN (SELECT DATE(registrada_en) AS dia, MAX(registrada_en) AS f
+                   FROM cotizaciones WHERE casa = :c1 AND registrada_en >= :desde
+                   GROUP BY DATE(registrada_en)) u
+               ON c.registrada_en = u.f
+             WHERE c.casa = :c2
+             ORDER BY c.registrada_en'
+        );
+        $st->execute([
+            ':c1'    => $casa,
+            ':c2'    => $casa,
+            ':desde' => date('Y-m-d 00:00:00', strtotime('-' . ($dias - 1) . ' days')),
+        ]);
+        $res = [];
+        foreach ($st->fetchAll() as $r) {
+            $res[substr((string) $r['registrada_en'], 0, 10)] = (float) $r['venta'];
         }
         return $res;
     }

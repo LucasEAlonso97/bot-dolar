@@ -9,11 +9,13 @@ Bot de Telegram que te pasa la cotización del dólar en Argentina, te avisa cua
 | `/dolar` | Todas las cotizaciones (oficial, blue, MEP, CCL, cripto, tarjeta, mayorista) con la variación contra ayer |
 | `/blue` `/oficial` `/mep` `/ccl` `/cripto` `/tarjeta` `/mayorista` | Una cotización con detalle y brecha |
 | `/brecha` | Diferencia de cada dólar con el oficial |
+| `/semana` · `/semana mep` | Cómo se movió en los últimos 7 días, con un minigráfico ▁▃▅▇, mínimo y máximo |
 | `/convertir 100` | US$ 100 a pesos (por defecto, blue) |
 | `/convertir 100 mep` | Lo mismo con otro dólar |
 | `/convertir 150000 pesos` | Cuántos dólares comprás con esa plata |
 | `/alerta blue > 1700` | Te avisa cuando el blue supere $1.700 |
 | `/alerta mep < 1500` | Te avisa cuando el MEP baje de $1.500 |
+| `/alerta blue +2%` | Te avisa si el blue sube 2% en el día (`-2%` si baja, `2%` para cualquier lado) |
 | `/alertas` | Ver tus alertas y borrarlas con un botón |
 | `/resumen 9:00` | Te manda las cotizaciones todos los días a esa hora (`/resumen off` lo apaga) |
 
@@ -118,7 +120,9 @@ tests/
 ```
 
 - **Long polling:** el bot le pregunta a Telegram "¿hay mensajes nuevos?" y espera hasta 25 segundos la respuesta. Por eso no necesita hosting, dominio ni HTTPS.
-- **Alertas:** cada 2 minutos baja las cotizaciones, las guarda en el historial y revisa las alertas. Cada alerta avisa una sola vez.
+- **Alertas:** cada 2 minutos baja las cotizaciones, las guarda en el historial y revisa las alertas. Las de precio avisan una sola vez y se desactivan. Las de porcentaje comparan contra el cierre del día anterior, avisan como máximo una vez por día y siguen activas.
+- **Historial:** `/semana` usa las cotizaciones que el bot fue guardando. Si la compu estuvo apagada algunos días, esos días no aparecen.
+- **Actualizaciones sin SQL a mano:** si tenés una base de una versión anterior, al arrancar el bot agrega solo las columnas nuevas.
 - **Variación diaria:** compara el precio actual con el último que se guardó el día anterior. La primera vez que lo corrés no hay historial, así que la variación aparece recién al día siguiente.
 - **Si se corta algo:** si se cae dolarapi, usa el último dato que tiene. Si MySQL corta la conexión, se reconecta solo. Si alguien bloquea al bot, deja de mandarle mensajes.
 - **Sin repeticiones:** el bot guarda en MySQL el último mensaje procesado, así que si lo reiniciás no vuelve a responder mensajes viejos.
@@ -129,7 +133,7 @@ tests/
 php tests/probar.php
 ```
 
-Corre 39 pruebas contra un Telegram simulado (no hace falta internet ni token). Usa una base `bot_dolar_test` que crea y borra sola, así que el usuario de MySQL necesita permiso para crear bases de datos.
+Corre 60 pruebas contra un Telegram simulado (no hace falta internet ni token). Usa una base `bot_dolar_test` que crea y borra sola, así que el usuario de MySQL necesita permiso para crear bases de datos.
 
 ## Créditos
 
